@@ -30,6 +30,10 @@ app.use(cors({
     }
 }));
 app.use(express.json({ limit: '100kb' }));
+app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+});
 
 const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,

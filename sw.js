@@ -1,9 +1,9 @@
-const CACHE_NAME = 'bopstina-shell-v10';
+const CACHE_NAME = 'bopstina-shell-v11';
 const APP_SHELL = [
   '/html/',
   '/html/index.html',
   '/css/style.css',
-  '/javascript/app.js?v=10',
+  '/javascript/app.js?v=11',
   '/javascript/config.js',
   '/manifest.webmanifest',
   '/assets/bopstina-192.png',
@@ -28,6 +28,10 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+    event.respondWith(fetch(event.request, { cache: 'no-store' }));
+    return;
+  }
   event.respondWith(
     fetch(event.request).then(response => {
       if (response && response.status === 200 && response.type === 'basic') {

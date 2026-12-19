@@ -315,6 +315,7 @@ function AppProvider({ children }) {
     const [currentCompany, setCurrentCompany] = useState(() => savedSession?.company || null);
     const [toast, setToast] = useState(null);
     const [offlineQueueVersion, setOfflineQueueVersion] = useState(0);
+    const productsRevision = useRef(0);
 
     const clearLocalTenantData = (preserveCache = false) => {
         const cachedProducts = DB.get('products', defaultProducts);
@@ -371,10 +372,13 @@ function AppProvider({ children }) {
             setCurrentCompany(company);
             return;
         }
+        const productsRevisionAtRequest = productsRevision.current;
         try {
             const data = await apiRequest('/api/bootstrap', {}, token);
-            const fallbackProducts = DB.get('products', defaultProducts);
-            setProducts(Array.isArray(data.products) ? data.products : fallbackProducts);
+            if (productsRevision.current === productsRevisionAtRequest) {
+                const fallbackProducts = DB.get('products', defaultProducts);
+                setProducts(Array.isArray(data.products) ? data.products : fallbackProducts);
+            }
             setGroups(Array.isArray(data.groups) ? data.groups : DB.get('groups', []));
             setQuickSellItems(Array.isArray(data.quickSellItems) ? data.quickSellItems : DB.get('quickSellItems', []));
             setSales(Array.isArray(data.sales) ? data.sales : DB.get('sales', []));
@@ -389,7 +393,7 @@ function AppProvider({ children }) {
             setHeldSales(Array.isArray(data.heldSales) ? data.heldSales : DB.get('heldSales', []));
         } catch (error) {
             if (error?.status === 401) throw error;
-            setProducts(DB.get('products', defaultProducts));
+            if (productsRevision.current === productsRevisionAtRequest) setProducts(DB.get('products', defaultProducts));
             setGroups(DB.get('groups', []));
             setQuickSellItems(DB.get('quickSellItems', []));
             setSales(DB.get('sales', []));
@@ -440,8 +444,22 @@ function AppProvider({ children }) {
 
     useEffect(() => {
         if (!savedSession?.accessToken || !savedSession.user) return;
+        const productsRevisionAtRequest = productsRevision.current;
         apiRequest('/api/bootstrap', {}, savedSession.accessToken)
-            .then(data => { setProducts(data.products || []); setGroups(data.groups || []); setQuickSellItems(data.quickSellItems || []); setSales(data.sales || []); setCustomers(data.customers || []); setSuppliers(data.suppliers || []); setExpenses(data.expenses || []); setUsers(data.users || [savedSession.user]); setRegister(data.register || { isOpen: false, openingCash: 0, openedAt: null }); setStockMovements(data.stockMovements || []); setPurchases(data.purchases || []); setAuditLogs(data.auditLogs || []); })
+            .then(data => {
+                if (productsRevision.current === productsRevisionAtRequest) setProducts(data.products || []);
+                setGroups(data.groups || []);
+                setQuickSellItems(data.quickSellItems || []);
+                setSales(data.sales || []);
+                setCustomers(data.customers || []);
+                setSuppliers(data.suppliers || []);
+                setExpenses(data.expenses || []);
+                setUsers(data.users || [savedSession.user]);
+                setRegister(data.register || { isOpen: false, openingCash: 0, openedAt: null });
+                setStockMovements(data.stockMovements || []);
+                setPurchases(data.purchases || []);
+                setAuditLogs(data.auditLogs || []);
+            })
             .catch(async error => {
                 if (error.status === 401 && savedSession.refreshToken) {
                     try {
@@ -450,7 +468,18 @@ function AppProvider({ children }) {
                         setCurrentUser(session.user);
                         setCurrentCompany(session.company || null);
                         const data = await apiRequest('/api/bootstrap', {}, session.accessToken);
-                        setProducts(data.products || []); setGroups(data.groups || []); setQuickSellItems(data.quickSellItems || []); setSales(data.sales || []); setCustomers(data.customers || []); setSuppliers(data.suppliers || []); setExpenses(data.expenses || []); setUsers(data.users || [session.user]); setRegister(data.register || { isOpen: false, openingCash: 0, openedAt: null }); setStockMovements(data.stockMovements || []); setPurchases(data.purchases || []); setAuditLogs(data.auditLogs || []);
+                        if (productsRevision.current === productsRevisionAtRequest) setProducts(data.products || []);
+                        setGroups(data.groups || []);
+                        setQuickSellItems(data.quickSellItems || []);
+                        setSales(data.sales || []);
+                        setCustomers(data.customers || []);
+                        setSuppliers(data.suppliers || []);
+                        setExpenses(data.expenses || []);
+                        setUsers(data.users || [session.user]);
+                        setRegister(data.register || { isOpen: false, openingCash: 0, openedAt: null });
+                        setStockMovements(data.stockMovements || []);
+                        setPurchases(data.purchases || []);
+                        setAuditLogs(data.auditLogs || []);
                     } catch { logout(); showToast('Session expired. Please sign in again.', 'error'); }
                 } else if (error.status === 401) { logout(); showToast('Your session has expired. Please sign in again.', 'error'); }
                 else { showToast('Could not refresh shop data. Your current screen is still available.', 'error'); }
@@ -520,6 +549,7 @@ function AppProvider({ children }) {
         const token = DB.get(SESSION_KEY, null)?.accessToken;
         if (token && !navigator.onLine) {
             const localProduct = { ...p, id: p.id || 'p' + Date.now(), dateAdded: new Date().toISOString() };
+            productsRevision.current += 1;
             setProducts(prev => [localProduct, ...prev]);
             queueOfflineMutation('product:add', p);
             logAction('Product queued for sync', p.name);
@@ -528,10 +558,11 @@ function AppProvider({ children }) {
         }
         if (token) {
             return apiRequest('/api/products', { method: 'POST', body: JSON.stringify(p) }, token)
-                .then(data => { setProducts(prev => [data.product, ...prev]); showToast('Product added successfully!'); })
+                .then(data => { productsRevision.current += 1; setProducts(prev => [data.product, ...prev]); showToast('Product added successfully!'); })
                 .catch(error => {
                     if (error.status === 409 || error.status === 400) throw error;
                     const localProduct = { ...p, id: p.id || 'p' + Date.now(), dateAdded: new Date().toISOString() };
+                    productsRevision.current += 1;
                     setProducts(prev => [localProduct, ...prev]);
                     queueOfflineMutation('product:add', p);
                     logAction('Product queued for sync', p.name);
@@ -539,6 +570,7 @@ function AppProvider({ children }) {
                     return localProduct;
                 });
         }
+        productsRevision.current += 1;
         setProducts(prev => [...prev, { ...p, id: 'p' + Date.now(), dateAdded: new Date().toISOString() }]);
         logAction('Product added', p.name);
         showToast('Product added successfully!');
